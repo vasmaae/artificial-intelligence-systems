@@ -1,0 +1,12 @@
+.git
+.venv
+.env
+dist
+data
+docs
+frontend
+src/notebooks
+tests
+**/__pycache__
+*.sqlite3*
+.DS_Store

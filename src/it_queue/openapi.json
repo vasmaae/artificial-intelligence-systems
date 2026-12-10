@@ -1,0 +1,385 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Сервис-деск IT",
+    "version": "0.1.0",
+    "description": "Управление очередью заявок, приоритеты Сугено и прогноз нарушения SLA. Операции записи меняют данные локального приложения."
+  },
+  "servers": [{"url": "/api"}],
+  "tags": [
+    {"name": "Заявки"},
+    {"name": "Импорт CSV"},
+    {"name": "Система"}
+  ],
+  "paths": {
+    "/tickets": {
+      "get": {
+        "tags": ["Заявки"],
+        "summary": "Получить страницу очереди или колонки канбана",
+        "operationId": "listTickets",
+        "description": "Фильтры применяются до пагинации. Агрегаты и признаки SLA-прогноза рассчитываются по всему срезу. В режиме list используйте page. В режиме board у каждой колонки свой параметр страницы. Если запрошенная страница вышла за пределы, сервер возвращает последнюю доступную.",
+        "parameters": [
+          {"name": "view", "in": "query", "description": "Список или канбан.", "schema": {"type": "string", "enum": ["list", "board"], "default": "list"}},
+          {"name": "page", "in": "query", "description": "Номер страницы списка.", "schema": {"$ref": "#/components/schemas/PageNumber"}},
+          {"name": "new_page", "in": "query", "description": "Страница колонки «Новые» в канбане.", "schema": {"$ref": "#/components/schemas/PageNumber"}},
+          {"name": "in_progress_page", "in": "query", "description": "Страница колонки «В работе» в канбане.", "schema": {"$ref": "#/components/schemas/PageNumber"}},
+          {"name": "resolved_page", "in": "query", "description": "Страница колонки «Завершённые» в канбане.", "schema": {"$ref": "#/components/schemas/PageNumber"}},
+          {"name": "page_size", "in": "query", "description": "Размер страницы. По умолчанию 10 для списка и 5 для каждой колонки канбана.", "schema": {"$ref": "#/components/schemas/PageSize"}},
+          {"name": "status", "in": "query", "description": "Значение active выбирает все открытые заявки.", "schema": {"type": "string", "enum": ["all", "active", "new", "in_progress", "resolved"], "default": "all"}},
+          {"name": "category", "in": "query", "schema": {"$ref": "#/components/schemas/Category"}},
+          {"name": "priority", "in": "query", "schema": {"$ref": "#/components/schemas/Priority"}},
+          {"name": "sla", "in": "query", "schema": {"$ref": "#/components/schemas/SlaStatus"}},
+          {"name": "query", "in": "query", "description": "Поиск по теме или внешнему номеру без учёта регистра.", "schema": {"type": "string"}, "example": "VPN"},
+          {"name": "focus", "in": "query", "description": "Внешний номер заявки. Если она подходит под фильтры, сервер выбирает содержащую её страницу. Если она существует вне фильтров, возвращает её в focused_ticket.", "schema": {"$ref": "#/components/schemas/ExternalId"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Срез с текущими страницами и общими показателями.",
+            "content": {
+              "application/json": {
+                "schema": {"oneOf": [{"$ref": "#/components/schemas/ListSnapshot"}, {"$ref": "#/components/schemas/BoardSnapshot"}]}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "post": {
+        "tags": ["Заявки"],
+        "summary": "Создать заявку",
+        "operationId": "createTicket",
+        "description": "Сервер присваивает внешний номер, текущее время поступления и статус new.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NewTicket"}}}
+        },
+        "responses": {
+          "201": {
+            "description": "Заявка создана.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreatedTicket"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/tickets/{id}": {
+      "parameters": [{"$ref": "#/components/parameters/TicketId"}],
+      "patch": {
+        "tags": ["Заявки"],
+        "summary": "Редактировать заявку",
+        "operationId": "updateTicket",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TicketFields"}, "example": {"title": "Обновлённая тема", "sla_hours": 8}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Заявка обновлена.",
+            "content": {"application/json": {"schema": {"type": "object", "required": ["updated"], "properties": {"updated": {"$ref": "#/components/schemas/Id"}}}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "delete": {
+        "tags": ["Заявки"],
+        "summary": "Удалить заявку",
+        "operationId": "deleteTicket",
+        "description": "Запись удаляется из очереди и перестаёт учитываться в аналитике.",
+        "responses": {
+          "200": {
+            "description": "Заявка удалена.",
+            "content": {"application/json": {"schema": {"type": "object", "required": ["deleted"], "properties": {"deleted": {"$ref": "#/components/schemas/Id"}}}}}
+          },
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/tickets/{id}/status": {
+      "parameters": [{"$ref": "#/components/parameters/TicketId"}],
+      "post": {
+        "tags": ["Заявки"],
+        "summary": "Изменить статус заявки",
+        "operationId": "changeTicketStatus",
+        "description": "Переходы в обе стороны между соседними статусами new ↔ in_progress ↔ resolved. При возврате в работу очищается дата завершения, а SLA продолжает отсчитываться от поступления.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["status"],
+                "properties": {
+                  "status": {"$ref": "#/components/schemas/TicketStatus"},
+                  "from_status": {
+                    "description": "Ожидаемый текущий статус. Используется для защиты от изменений по устаревшему состоянию.",
+                    "allOf": [{"$ref": "#/components/schemas/TicketStatus"}]
+                  }
+                }
+              },
+              "example": {"from_status": "resolved", "status": "in_progress"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Статус изменён.",
+            "content": {"application/json": {"schema": {"type": "object", "required": ["status"], "properties": {"status": {"$ref": "#/components/schemas/TicketStatus"}}}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {
+            "description": "Переход недоступен из текущего статуса.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/template.csv": {
+      "get": {
+        "tags": ["Импорт CSV"],
+        "summary": "Скачать заголовок шаблона CSV",
+        "operationId": "downloadTemplate",
+        "responses": {
+          "200": {
+            "description": "Строка с именами столбцов в порядке импорта.",
+            "content": {"text/csv": {"schema": {"type": "string"}, "example": "external_id,created_at,title,category,impact,urgency,sla_hours,status,resolved_at\n"}}
+          }
+        }
+      }
+    },
+    "/import": {
+      "post": {
+        "tags": ["Импорт CSV"],
+        "summary": "Импортировать заявки из CSV",
+        "operationId": "importTickets",
+        "description": "Тело запроса в UTF-8 с разделителем-запятой, до 1 МиБ и 1000 строк данных. Даты передаются в UTC в формате YYYY-MM-DDTHH:MM:SSZ. Повторяющиеся внешние номера пропускаются.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "text/csv": {
+              "schema": {"type": "string"},
+              "example": "external_id,created_at,title,category,impact,urgency,sla_hours,status,resolved_at\nEXAMPLE-01,2026-01-15T09:00:00Z,Не подключается VPN,Сеть,7,8,4,resolved,2026-01-15T10:00:00Z\n"
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Импорт завершён.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ImportResult"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/healthz": {
+      "get": {
+        "tags": ["Система"],
+        "summary": "Проверить готовность API и PostgreSQL",
+        "operationId": "healthCheck",
+        "responses": {
+          "200": {
+            "description": "Хранилище доступно.",
+            "content": {"application/json": {"schema": {"type": "object", "required": ["status"], "properties": {"status": {"type": "string", "enum": ["ok"]}}}}}
+          },
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "TicketId": {"name": "id", "in": "path", "required": true, "description": "Внутренний числовой идентификатор заявки.", "schema": {"$ref": "#/components/schemas/Id"}}
+    },
+    "responses": {
+      "BadRequest": {"description": "Некорректное тело запроса или параметры.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+      "NotFound": {"description": "Заявка не найдена.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+      "Unavailable": {"description": "Хранилище временно недоступно.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+    },
+    "schemas": {
+      "Id": {"type": "integer", "format": "int64", "minimum": 1, "example": 1},
+      "ExternalId": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$", "example": "DEMO-001"},
+      "Category": {"type": "string", "enum": ["Доступы", "Сеть", "Рабочие места", "Сервисы", "Прочее"]},
+      "TicketStatus": {"type": "string", "enum": ["new", "in_progress", "resolved"]},
+      "Priority": {"type": "string", "enum": ["Низкий", "Средний", "Высокий", "Критический"]},
+      "SlaStatus": {"type": "string", "enum": ["ok", "risk", "overdue", "met"]},
+      "Term": {"type": "string", "enum": ["низкий", "средний", "высокий"]},
+      "Count": {"type": "integer", "minimum": 0},
+      "Probability": {"type": "number", "minimum": 0, "maximum": 1},
+      "Error": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string"}}},
+      "PageNumber": {"type": "integer", "minimum": 1, "maximum": 999999999},
+      "PageSize": {"type": "integer", "minimum": 1, "maximum": 100},
+      "TicketFields": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": false,
+        "properties": {
+          "title": {"type": "string", "minLength": 1, "maxLength": 160, "example": "Не подключается VPN"},
+          "category": {"$ref": "#/components/schemas/Category"},
+          "impact": {"type": "integer", "minimum": 0, "maximum": 10, "example": 8},
+          "urgency": {"type": "integer", "minimum": 0, "maximum": 10, "example": 7},
+          "sla_hours": {"type": "integer", "minimum": 1, "maximum": 720, "example": 4}
+        }
+      },
+      "NewTicket": {
+        "allOf": [
+          {"$ref": "#/components/schemas/TicketFields"},
+          {"type": "object", "required": ["title", "category", "impact", "urgency", "sla_hours"]}
+        ],
+        "example": {"title": "Не подключается VPN", "category": "Сеть", "impact": 8, "urgency": 7, "sla_hours": 4}
+      },
+      "ImportResult": {
+        "type": "object",
+        "required": ["inserted", "skipped"],
+        "properties": {"inserted": {"$ref": "#/components/schemas/Count"}, "skipped": {"$ref": "#/components/schemas/Count"}}
+      },
+      "CreatedTicket": {
+        "allOf": [
+          {"$ref": "#/components/schemas/ImportResult"},
+          {"type": "object", "required": ["external_id"], "properties": {"external_id": {"$ref": "#/components/schemas/ExternalId"}}}
+        ]
+      },
+      "Ticket": {
+        "type": "object",
+        "required": ["id", "external_id", "title", "category", "impact", "urgency", "sla_hours", "status", "created_at", "resolved_at", "deadline", "sla", "elapsed_percent", "score", "priority", "memberships", "rules"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/Id"},
+          "external_id": {"$ref": "#/components/schemas/ExternalId"},
+          "title": {"type": "string"},
+          "category": {"$ref": "#/components/schemas/Category"},
+          "impact": {"type": "integer", "minimum": 0, "maximum": 10},
+          "urgency": {"type": "integer", "minimum": 0, "maximum": 10},
+          "sla_hours": {"type": "integer", "minimum": 1, "maximum": 720},
+          "status": {"$ref": "#/components/schemas/TicketStatus"},
+          "created_at": {"type": "string", "format": "date-time"},
+          "resolved_at": {"type": "string", "format": "date-time", "nullable": true},
+          "deadline": {"type": "string", "format": "date-time"},
+          "sla": {"$ref": "#/components/schemas/SlaStatus"},
+          "elapsed_percent": {"type": "number", "description": "Расход SLA в процентах. При просрочке может превышать 100."},
+          "score": {"type": "number", "minimum": 10, "maximum": 100, "description": "Итоговый балл Сугено."},
+          "priority": {"$ref": "#/components/schemas/Priority"},
+          "memberships": {"type": "array", "minItems": 3, "maxItems": 3, "description": "Влияние, срочность и расход SLA. Для каждого фактора идут степени низкого, среднего и высокого уровней.", "items": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"$ref": "#/components/schemas/Probability"}}},
+          "rules": {"type": "array", "items": {"$ref": "#/components/schemas/FuzzyRule"}},
+          "sla_forecast": {"$ref": "#/components/schemas/Forecast"}
+        }
+      },
+      "FuzzyRule": {
+        "type": "object",
+        "required": ["impact", "urgency", "sla", "weight", "result"],
+        "properties": {
+          "impact": {"$ref": "#/components/schemas/Term"},
+          "urgency": {"$ref": "#/components/schemas/Term"},
+          "sla": {"$ref": "#/components/schemas/Term"},
+          "weight": {"$ref": "#/components/schemas/Probability"},
+          "result": {"type": "number"}
+        }
+      },
+      "Forecast": {
+        "type": "object",
+        "description": "Прогноз для открытой заявки до дедлайна.",
+        "required": ["probability", "alert", "waiting_others", "higher_priority_waiting"],
+        "properties": {
+          "probability": {"$ref": "#/components/schemas/Probability"},
+          "alert": {"type": "boolean"},
+          "waiting_others": {"$ref": "#/components/schemas/Count"},
+          "higher_priority_waiting": {"$ref": "#/components/schemas/Count"}
+        }
+      },
+      "Pagination": {
+        "type": "object",
+        "required": ["page", "page_size", "pages", "total"],
+        "properties": {
+          "page": {"$ref": "#/components/schemas/PageNumber"},
+          "page_size": {"$ref": "#/components/schemas/PageSize"},
+          "pages": {"type": "integer", "minimum": 1},
+          "total": {"$ref": "#/components/schemas/Count"}
+        }
+      },
+      "TicketPage": {
+        "type": "object",
+        "required": ["tickets", "pagination"],
+        "properties": {
+          "tickets": {"type": "array", "items": {"$ref": "#/components/schemas/Ticket"}},
+          "pagination": {"$ref": "#/components/schemas/Pagination"}
+        }
+      },
+      "Snapshot": {
+        "type": "object",
+        "required": ["as_of", "metrics", "days", "categories", "category_options", "priority_counts", "forecast_counts"],
+        "properties": {
+          "as_of": {"type": "string", "format": "date-time"},
+          "metrics": {
+            "type": "object",
+            "required": ["active", "critical", "risk", "overdue", "resolved", "met"],
+            "properties": {
+              "active": {"$ref": "#/components/schemas/Count"},
+              "critical": {"$ref": "#/components/schemas/Count"},
+              "risk": {"$ref": "#/components/schemas/Count"},
+              "overdue": {"$ref": "#/components/schemas/Count"},
+              "resolved": {"$ref": "#/components/schemas/Count"},
+              "met": {"$ref": "#/components/schemas/Count"}
+            }
+          },
+          "days": {
+            "type": "array",
+            "description": "Поступления и завершения за 14 календарных дней UTC.",
+            "items": {
+              "type": "object",
+              "required": ["date", "arrived", "resolved", "met"],
+              "properties": {
+                "date": {"type": "string", "format": "date"},
+                "arrived": {"$ref": "#/components/schemas/Count"},
+                "resolved": {"$ref": "#/components/schemas/Count"},
+                "met": {"$ref": "#/components/schemas/Count"}
+              }
+            }
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "count"],
+              "properties": {"name": {"$ref": "#/components/schemas/Category"}, "count": {"$ref": "#/components/schemas/Count"}}
+            }
+          },
+          "category_options": {"type": "array", "items": {"$ref": "#/components/schemas/Category"}},
+          "priority_counts": {"type": "object", "description": "Число открытых заявок для каждого из четырёх приоритетов.", "additionalProperties": {"$ref": "#/components/schemas/Count"}},
+          "forecast_counts": {"type": "array", "minItems": 4, "maxItems": 4, "description": "Число прогнозов в диапазонах до 25%, 25–50%, 50–75% и от 75%.", "items": {"$ref": "#/components/schemas/Count"}},
+          "focused_ticket": {"$ref": "#/components/schemas/Ticket"}
+        }
+      },
+      "ListSnapshot": {
+        "allOf": [
+          {"$ref": "#/components/schemas/Snapshot"},
+          {"$ref": "#/components/schemas/TicketPage"}
+        ]
+      },
+      "BoardSnapshot": {
+        "allOf": [
+          {"$ref": "#/components/schemas/Snapshot"},
+          {
+            "type": "object",
+            "required": ["columns"],
+            "properties": {
+              "columns": {
+                "type": "object",
+                "required": ["new", "in_progress", "resolved"],
+                "properties": {
+                  "new": {"$ref": "#/components/schemas/TicketPage"},
+                  "in_progress": {"$ref": "#/components/schemas/TicketPage"},
+                  "resolved": {"$ref": "#/components/schemas/TicketPage"}
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

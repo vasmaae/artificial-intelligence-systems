@@ -1,0 +1,29 @@
+[project]
+name = "it-queue"
+version = "0.1.0"
+description = "SLA forecasting and ticket prioritization for an IT service desk"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "psycopg[binary]>=3.2,<4",
+    "scikit-learn>=1.7,<2",
+]
+
+[project.scripts]
+it-queue = "it_queue.app:main"
+it-queue-experiment = "it_queue.forecast:main"
+it-queue-export-data = "it_queue.export_study_data:main"
+it-queue-migrate-sqlite = "it_queue.migrate_sqlite:main"
+it-queue-seed = "it_queue.seed_demo:main"
+it-queue-train = "it_queue.train_forecast:main"
+
+[dependency-groups]
+notebook = [
+    "jupyterlab>=4,<5",
+    "matplotlib>=3.10,<4",
+    "nbconvert>=7,<8",
+    "pandas>=2.2,<4",
+]
+
+[build-system]
+requires = ["uv_build>=0.11,<0.14"]
+build-backend = "uv_build"

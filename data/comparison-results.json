@@ -1,0 +1,112 @@
+{
+  "seed": 42,
+  "runs": 30,
+  "per_run": 40,
+  "high_impact": 8,
+  "scenarios": {
+    "normal": {
+      "interval": [
+        18,
+        68
+      ],
+      "results": {
+        "fifo": {
+          "count": 1200,
+          "high_count": 241,
+          "met": 1183,
+          "high_met": 227,
+          "wait": 32.7,
+          "high_wait": 28.8
+        },
+        "deadline": {
+          "count": 1200,
+          "high_count": 241,
+          "met": 1199,
+          "high_met": 241,
+          "wait": 32.7,
+          "high_wait": 17.1
+        },
+        "sugeno": {
+          "count": 1200,
+          "high_count": 241,
+          "met": 1182,
+          "high_met": 241,
+          "wait": 32.8,
+          "high_wait": 15.3
+        }
+      }
+    },
+    "peak": {
+      "interval": [
+        8,
+        32
+      ],
+      "results": {
+        "fifo": {
+          "count": 1200,
+          "high_count": 243,
+          "met": 418,
+          "high_met": 49,
+          "wait": 384.6,
+          "high_wait": 362.2
+        },
+        "deadline": {
+          "count": 1200,
+          "high_count": 243,
+          "met": 391,
+          "high_met": 121,
+          "wait": 387.5,
+          "high_wait": 173.4
+        },
+        "sugeno": {
+          "count": 1200,
+          "high_count": 243,
+          "met": 597,
+          "high_met": 230,
+          "wait": 389.2,
+          "high_wait": 27.5
+        }
+      }
+    }
+  },
+  "forecast": {
+    "train_runs": 30,
+    "test_runs": 10,
+    "step_minutes": 15,
+    "threshold": 0.5,
+    "results": {
+      "normal": {
+        "rule": {
+          "tickets": 400,
+          "late": 4,
+          "detected": 4,
+          "false_alerts": 6,
+          "mean_lead_minutes": 71.5
+        },
+        "model": {
+          "tickets": 400,
+          "late": 4,
+          "detected": 4,
+          "false_alerts": 13,
+          "mean_lead_minutes": 217.8
+        }
+      },
+      "peak": {
+        "rule": {
+          "tickets": 400,
+          "late": 183,
+          "detected": 183,
+          "false_alerts": 35,
+          "mean_lead_minutes": 82.6
+        },
+        "model": {
+          "tickets": 400,
+          "late": 183,
+          "detected": 183,
+          "false_alerts": 42,
+          "mean_lead_minutes": 336.0
+        }
+      }
+    }
+  }
+}
